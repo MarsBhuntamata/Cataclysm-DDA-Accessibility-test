@@ -624,9 +624,12 @@ endif
 # OSX
 ifeq ($(NATIVE), osx)
   DEFINES += -DMACOSX
-  CXXFLAGS += -mmacosx-version-min=10.15
-  CFLAGS += -mmacosx-version-min=10.15
-  LDFLAGS += -mmacosx-version-min=10.15 -framework CoreFoundation -Wl,-headerpad_max_install_names
+  # Keep bundled third-party headers ahead of Homebrew's, which may contain
+  # newer, ABI-incompatible copies of the same libraries (notably flatbuffers).
+  CXXFLAGS += -isystem $(SRC_DIR)/third-party
+  CXXFLAGS += -mmacosx-version-min=11.0
+  CFLAGS += -mmacosx-version-min=11.0
+  LDFLAGS += -mmacosx-version-min=11.0 -framework CoreFoundation -Wl,-headerpad_max_install_names
   # doesn't use GNU ar
   THIN_AR=0
   ifeq ($(UNIVERSAL_BINARY), 1)
@@ -1389,6 +1392,15 @@ ifeq ($(NATIVE), osx)
 APPTARGETDIR=Cataclysm.app
 APPRESOURCESDIR=$(APPTARGETDIR)/Contents/Resources
 APPDATADIR=$(APPRESOURCESDIR)/data
+PRISM_CACHE_DIR=obj/prism
+PRISM_LIB ?= $(PRISM_CACHE_DIR)/libprism.dylib
+ifeq ($(PRISM_LIB),$(PRISM_CACHE_DIR)/libprism.dylib)
+$(PRISM_LIB):
+	bash build-scripts/fetch-prism-macos.sh "$@"
+endif
+ifeq ($(TILES), 1)
+APP_PRISM_LIB=$(PRISM_LIB)
+endif
 appclean:
 	rm -rf $(APPTARGETDIR)
 	rm -f data/options.txt
@@ -1400,9 +1412,9 @@ build-data/osx/AppIcon.icns: build-data/osx/AppIcon.iconset
 	iconutil -c icns $<
 
 ifdef OSXCROSS
-app: appclean version $(APPTARGET) $(ZZIP_BIN) $(SHADERS_STAMP)
+app: appclean version $(APPTARGET) $(ZZIP_BIN) $(SHADERS_STAMP) $(APP_PRISM_LIB)
 else
-app: appclean version build-data/osx/AppIcon.icns $(APPTARGET) $(ZZIP_BIN) $(SHADERS_STAMP)
+app: appclean version build-data/osx/AppIcon.icns $(APPTARGET) $(ZZIP_BIN) $(SHADERS_STAMP) $(APP_PRISM_LIB)
 endif
 	mkdir -p $(APPTARGETDIR)/Contents
 	cp build-data/osx/Info.plist $(APPTARGETDIR)/Contents/
@@ -1410,6 +1422,13 @@ endif
 	cp build-data/osx/Cataclysm.sh $(APPTARGETDIR)/Contents/MacOS/
 	mkdir -p $(APPRESOURCESDIR)
 	cp $(APPTARGET) $(APPRESOURCESDIR)/
+ifdef APP_PRISM_LIB
+	cp $(PRISM_LIB) $(APPRESOURCESDIR)/
+	@if [ -f "$(dir $(PRISM_LIB))PRISM-NOTICE.txt" ]; then \
+		cp $(dir $(PRISM_LIB))PRISM-NOTICE.txt $(APPRESOURCESDIR)/; \
+		cp $(dir $(PRISM_LIB))PRISM-LICENSE.txt $(APPRESOURCESDIR)/; \
+	fi
+endif
 	cp $(ZZIP_BIN) $(APPRESOURCESDIR)/
 	cp build-data/osx/AppIcon.icns $(APPRESOURCESDIR)/
 	mkdir -p $(APPDATADIR)

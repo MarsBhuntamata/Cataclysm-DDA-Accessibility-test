@@ -109,7 +109,13 @@ bool input_event::operator!=( const input_event &other ) const
 
 static const std::vector<std::pair<keymod_t, translation>> keymod_long_desc = {
     { keymod_t::ctrl,  to_translation( "key modifier", "CTRL-" ) },
+#if defined(__APPLE__)
+    // SDL reports the Mac Option key as KMOD_ALT.  Use the label printed on
+    // Apple keyboards in menus and keybinding descriptions.
+    { keymod_t::alt,   to_translation( "key modifier", "OPTION-" ) },
+#else
     { keymod_t::alt,   to_translation( "key modifier", "ALT-" ) },
+#endif
     { keymod_t::shift, to_translation( "key modifier", "SHIFT-" ) },
 };
 
@@ -130,7 +136,7 @@ std::string input_event::long_description() const
 
 static const std::vector<std::pair<keymod_t, std::string>> keymod_short_desc = {
     { keymod_t::ctrl,  "^" },
-    { keymod_t::alt,   "\u2325" }, // option key
+    { keymod_t::alt,   "\u2325" }, // Option key on macOS; Alt elsewhere
     { keymod_t::shift, "\u21E7" }, // upwards white arrow
 };
 

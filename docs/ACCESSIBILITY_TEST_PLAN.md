@@ -10,7 +10,7 @@ These are bound only in DEFAULTMODE, to avoid hijacking text-entry and NPC dialo
 - **F9**: Status browser. A modal list of the active sidebar layout, one section per enabled panel in sidebar order.
 - **Ctrl+R**: Read the last five game messages. Also F10.
 
-**F6** still describes terrain underfoot, **F7** repeats the last announcement, and **F11** toggles automatic terrain-change speech. Existing Ctrl+R in dialogue and Ctrl+S in the string editor are retained in their respective contexts. Ctrl+Shift combinations are deliberately not used.
+**F6** still describes terrain underfoot, **F7** repeats the last announcement, and **F11** toggles automatic terrain-change speech. Existing Ctrl+R in dialogue and Ctrl+S in the string editor are retained in their respective contexts. Ctrl+Shift combinations are deliberately not used. On macOS, Option is the game's Alt modifier; confirm the keybinding screen labels it `OPTION-` and that Option-based bindings work.
 
 Test all three Ctrl shortcuts while standing in the game world, then check that NPC dialogue and text input still behave normally. If custom user keybindings override the defaults, the new bindings may need to be restored in the keybindings menu.
 
@@ -45,6 +45,17 @@ If the function row controls hardware, use Fn plus the corresponding function ke
 - Build the tiles test target.
 - Run the Catch tests tagged `[accessibility]`.
 - Confirm that non-Windows builds still compile. The NVDA implementation is guarded by `_WIN32`.
+- Build the macOS tiles target with VoiceOver support. The Prism loader is guarded by `__APPLE__` and does not affect Windows or Linux builds.
+
+## macOS/VoiceOver setup
+
+- `make NATIVE=osx TILES=1 SOUND=1 app` downloads and bundles Prism v0.18.4 automatically. The cache is `obj/prism`; the app bundle receives `libprism.dylib` and its license/notice files in `Contents/Resources`.
+- Start VoiceOver before launching the game and confirm that F6, F7, F8, F9, F10, and the inventory Examine action produce VoiceOver speech.
+- Quit VoiceOver and relaunch the game. Prism should fall back to AVSpeechSynthesizer and the same actions should still speak. On macOS 14 or later, allow for the system Personal Voice prompt on the first AVSpeech initialization.
+- Launch without `libprism.dylib` and with VoiceOver not running. The game must start normally and narration must remain disabled. Check the game debug log for the reason.
+- The `CATA_PRISM_LIBRARY` environment variable can point at another Prism build during development.
+- Launch the SDL tiles build. The ncurses build has no `NSWindow`, so VoiceOver cannot initialize there; AVSpeech may still be used if AppKit is available.
+- Confirm that `NSAppleEventsUsageDescription` is present in the built app's `Info.plist` if testing Prism's legacy automation path.
 
 ## NVDA setup
 

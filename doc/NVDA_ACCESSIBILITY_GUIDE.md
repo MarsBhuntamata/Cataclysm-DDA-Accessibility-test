@@ -1,6 +1,6 @@
 # NVDA accessibility guide for Cataclysm: Dark Days Ahead
 
-This fork aims to make the ordinary CDDA game accessible through NVDA. It does **not** automatically explore, fight, or make survival decisions for the player.
+This fork aims to make the ordinary CDDA game accessible through NVDA and, on macOS, VoiceOver. The gameplay controls below are shared; Windows uses NVDA, and macOS uses Prism with VoiceOver, falling back to AVSpeechSynthesizer when VoiceOver is not running. On a Mac, the **Option** key is the game's Alt modifier and is shown as `OPTION-` in keybinding descriptions. See `docs/ACCESSIBILITY_ARCHITECTURE.md` for the macOS library setup. The game does **not** automatically explore, fight, or make survival decisions for the player.
 
 ## Opening this guide
 
