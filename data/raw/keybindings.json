@@ -4060,6 +4060,16 @@
   },
   {
     "type": "keybinding",
+    "id": "DRIVE_TO_SELECTED",
+    "category": "LIST_SURROUNDINGS",
+    "name": "Drive cautiously toward selected local tile",
+    "bindings": [
+      { "input_method": "keyboard_char", "key": "D" },
+      { "input_method": "keyboard_code", "key": "d", "mod": [ "shift" ] }
+    ]
+  },
+  {
+    "type": "keybinding",
     "id": "LIST_ITEMS",
     "category": "LOOK",
     "name": "List nearby items, monsters, terrain and furniture",
