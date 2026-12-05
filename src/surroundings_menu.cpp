@@ -1384,9 +1384,12 @@ void surroundings_menu::execute()
             }
             vehicle &veh = vp->vehicle();
             const tripoint_abs_ms destination = get_map().get_abs( *path_end );
+            const tripoint_rel_omt omt_delta = project_to<coords::omt>( destination ) - veh.pos_abs_omt();
+            // The cautious planner covers the current OMT and one cardinal neighbor.
+            // Diagonal or distant targets require a larger route, not a blind shortcut.
             if( destination.z() != veh.pos_abs().z() ||
-                project_to<coords::omt>( destination ) != veh.pos_abs_omt() ) {
-                add_msg( m_info, _( "Local auto-drive currently supports destinations on this overmap tile only." ) );
+                std::abs( omt_delta.x() ) + std::abs( omt_delta.y() ) > 1 ) {
+                add_msg( m_info, _( "Local auto-drive supports this overmap tile or one adjacent cardinal overmap tile." ) );
                 continue;
             }
             if( veh.velocity != 0 || veh.skidding ) {
