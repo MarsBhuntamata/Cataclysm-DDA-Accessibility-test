@@ -752,8 +752,13 @@ bool vehicle::autodrive_controller::check_drivable( map &here, const tripoint_bu
 
     const tripoint_abs_ms pt_abs = here.get_abs( pt );
     const tripoint_abs_omt pt_omt = project_to<coords::omt>( pt_abs );
-    // only check visibility for the current OMT, we'll check other OMTs when
-    // we reach them
+    // For local destinations, every candidate tile must be visible now, including
+    // tiles across an overmap boundary.  Never plan through unseen obstacles.
+    if( driven_veh.accessible_drive_destination != tripoint_abs_ms::zero &&
+        !driver.sees( here, pt ) ) {
+        return false;
+    }
+    // Ordinary overmap navigation permits remembered tiles in the current OMT.
     if( pt_omt == data.current_omt ) {
         // driver must see the tile or have seen it before in order to plan a route over it
         if( !driver.sees( here, pt ) ) {
@@ -935,8 +940,8 @@ void vehicle::autodrive_controller::compute_goal_zone()
         const point target_nav = data.nav_to_map.inverse().transform( target );
         data.goal_points[0] = target_nav;
         data.goal_points[1] = target_nav;
-        for( int x = 0; x < OMT_SIZE; ++x ) {
-            for( int y = 0; y < OMT_SIZE; ++y ) {
+        for( int x = 0; x < NAV_MAP_SIZE_X; ++x ) {
+            for( int y = 0; y < NAV_MAP_SIZE_Y; ++y ) {
                 const point pos( x, y );
                 const point abs_pos = data.nav_to_map.transform( pos );
                 for( orientation dir : all_orientations() ) {
@@ -1502,8 +1507,11 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
     const tripoint_abs_ms veh_pos = pos_abs();
     const tripoint_abs_omt veh_omt = project_to<coords::omt>( veh_pos );
     const bool local_drive = accessible_drive_destination != tripoint_abs_ms::zero;
-    if( local_drive && veh_omt != project_to<coords::omt>( accessible_drive_destination ) ) {
-        driver.add_msg_if_player( m_warning, _( "Local auto-drive stopped at the map boundary." ) );
+    const tripoint_abs_omt target_omt = project_to<coords::omt>( accessible_drive_destination );
+    const tripoint_rel_omt target_offset = target_omt - veh_omt;
+    if( local_drive && ( target_omt.z() != veh_omt.z() ||
+                         std::abs( target_offset.x() ) + std::abs( target_offset.y() ) > 1 ) ) {
+        driver.add_msg_if_player( m_warning, _( "Local auto-drive stopped: destination is outside the adjacent navigation area." ) );
         stop_autodriving();
         stop( here );
         return autodrive_result::abort;
