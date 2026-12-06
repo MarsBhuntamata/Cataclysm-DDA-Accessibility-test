@@ -6,7 +6,6 @@ on:
       - balloon-accessibility-framework
       - balloon-map-architecture-nov28-test
       - balloon-local-drive-nov29-test
-      - balloon-upstream
     paths:
       - 'src/**'
       - 'tests/**'
