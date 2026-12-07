@@ -2485,6 +2485,11 @@ class vehicle
         mutable point_rel_ms mass_center_no_precalc; // NOLINT(cata-serialize)
         tripoint_abs_ms autodrive_local_target =
             tripoint_abs_ms::zero; // current node the autopilot is aiming for
+        // Local destination selected from the surroundings menu. Non-persistent;
+        // a local driving activity never survives a save/reload.
+    public:
+        tripoint_abs_ms accessible_drive_destination = tripoint_abs_ms::zero;
+    private:
         class autodrive_controller;
 
         std::shared_ptr<autodrive_controller> active_autodrive_controller; // NOLINT(cata-serialize)
