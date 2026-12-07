@@ -1287,7 +1287,7 @@ void surroundings_menu::execute()
                             double front_edge = -100000.0;
                             double left_edge = 100000.0;
                             double right_edge = -100000.0;
-                            const std::vector<tripoint_abs_ms> occupied = veh.get_points();
+                            const auto occupied = veh.get_points();
                             for( const tripoint_abs_ms &part : occupied ) {
                                 const double dx = part.x() - origin.x();
                                 const double dy = part.y() - origin.y();
