@@ -752,8 +752,13 @@ bool vehicle::autodrive_controller::check_drivable( map &here, const tripoint_bu
 
     const tripoint_abs_ms pt_abs = here.get_abs( pt );
     const tripoint_abs_omt pt_omt = project_to<coords::omt>( pt_abs );
-    // only check visibility for the current OMT, we'll check other OMTs when
-    // we reach them
+    // For local destinations, every candidate tile must be visible now, including
+    // tiles across an overmap boundary.  Never plan through unseen obstacles.
+    if( driven_veh.accessible_drive_destination != tripoint_abs_ms::zero &&
+        !driver.sees( here, pt ) ) {
+        return false;
+    }
+    // Ordinary overmap navigation permits remembered tiles in the current OMT.
     if( pt_omt == data.current_omt ) {
         // driver must see the tile or have seen it before in order to plan a route over it
         if( !driver.sees( here, pt ) ) {
@@ -928,6 +933,37 @@ void vehicle::autodrive_controller::compute_valid_positions()
 void vehicle::autodrive_controller::compute_goal_zone()
 {
     data.goal_zone.clear();
+    if( driven_veh.accessible_drive_destination != tripoint_abs_ms::zero ) {
+        // Unlike overmap navigation, stop beside the selected tile.  Evaluate
+        // the complete rotated vehicle footprint at every candidate position.
+        const point target = driven_veh.accessible_drive_destination.xy().raw();
+        const point target_nav = data.nav_to_map.inverse().transform( target );
+        data.goal_points[0] = target_nav;
+        data.goal_points[1] = target_nav;
+        for( int x = 0; x < NAV_MAP_SIZE_X; ++x ) {
+            for( int y = 0; y < NAV_MAP_SIZE_Y; ++y ) {
+                const point pos( x, y );
+                const point abs_pos = data.nav_to_map.transform( pos );
+                for( orientation dir : all_orientations() ) {
+                    const node_address addr{ static_cast<int16_t>( x ), static_cast<int16_t>( y ), dir };
+                    if( !data.valid_position( addr ) ) {
+                        continue;
+                    }
+                    const vehicle_profile &profile = data.profile( data.nav_to_map.transform( dir ) );
+                    int distance = 10000;
+                    for( const point_rel_ms &part : profile.occupied_zone ) {
+                        distance = std::min( distance, rl_dist( abs_pos + part.raw(), target ) );
+                    }
+                    // Park with a buffer: don't drive the body across the item,
+                    // terrain or furniture tile we're trying to approach.
+                    if( distance >= 2 && distance <= 3 ) {
+                        data.goal_zone.insert( addr );
+                    }
+                }
+            }
+        }
+        return;
+    }
     coord_transformation goal_transform;
     if( data.next_next_omt.xy() != data.next_omt.xy() ) {
         // set the goal at the edge of next_omt and next_next_omt (in next_omt
@@ -961,9 +997,22 @@ void vehicle::autodrive_controller::compute_goal_zone()
 void vehicle::autodrive_controller::precompute_data( map &here )
 {
     const tripoint_abs_omt current_omt = driven_veh.pos_abs_omt();
-    const tripoint_abs_omt next_omt = driver.omt_path.back();
-    const tripoint_abs_omt next_next_omt = driver.omt_path.size() >= 2 ?
-                                           driver.omt_path[driver.omt_path.size() - 2] : next_omt;
+    tripoint_abs_omt next_omt;
+    tripoint_abs_omt next_next_omt;
+    if( driven_veh.accessible_drive_destination != tripoint_abs_ms::zero ) {
+        // Local planning still uses the same two-OMT navigation rectangle.
+        // Orient its long axis toward the selected destination.
+        const point_rel_ms delta = driven_veh.accessible_drive_destination.xy() - driven_veh.pos_abs().xy();
+        const point direction = std::abs( delta.x() ) >= std::abs( delta.y() ) ?
+                                point( delta.x() >= 0 ? 1 : -1, 0 ) :
+                                point( 0, delta.y() >= 0 ? 1 : -1 );
+        next_omt = current_omt + tripoint_rel_omt{ direction.x, direction.y, 0 };
+        next_next_omt = next_omt;
+    } else {
+        next_omt = driver.omt_path.back();
+        next_next_omt = driver.omt_path.size() >= 2 ?
+                        driver.omt_path[driver.omt_path.size() - 2] : next_omt;
+    }
     if( current_omt != data.current_omt || next_omt != data.next_omt ||
         next_next_omt != data.next_next_omt ) {
         data.current_omt = current_omt;
@@ -1280,7 +1329,8 @@ bool vehicle::autodrive_controller::check_greedy_mode()
     }
     // If vehicle is close to the destination slow down to avoid missing the
     // finish point
-    if( driver.omt_path.size() <= 2 ) {
+    if( driven_veh.accessible_drive_destination != tripoint_abs_ms::zero ||
+        driver.omt_path.size() <= 2 ) {
         return false;
     }
     // If vehicle is slow enough, A* is already traveling at max speed,
@@ -1456,6 +1506,16 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
     }
     const tripoint_abs_ms veh_pos = pos_abs();
     const tripoint_abs_omt veh_omt = project_to<coords::omt>( veh_pos );
+    const bool local_drive = accessible_drive_destination != tripoint_abs_ms::zero;
+    const tripoint_abs_omt target_omt = project_to<coords::omt>( accessible_drive_destination );
+    const tripoint_rel_omt target_offset = target_omt - veh_omt;
+    if( local_drive && ( target_omt.z() != veh_omt.z() ||
+                         std::abs( target_offset.x() ) + std::abs( target_offset.y() ) > 1 ) ) {
+        driver.add_msg_if_player( m_warning, _( "Local auto-drive stopped: destination is outside the adjacent navigation area." ) );
+        stop_autodriving();
+        stop( here );
+        return autodrive_result::abort;
+    }
     std::vector<tripoint_abs_omt> &omt_path = driver.omt_path;
     // following code finds the last overmap path tile matched to the vehicle coordinates
     // usually it's just the last in the path vector, but we may skip it is we drive fast and cross the tile in a corner
@@ -1463,16 +1523,28 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
     omt_path.rend(), [xy = veh_omt.xy()]( const auto & path ) {
         return path.xy() == xy;
     } );
-    if( veh_on_path != omt_path.rend() ) {
+    if( !local_drive && veh_on_path != omt_path.rend() ) {
         omt_path.erase( ( veh_on_path + 1 ).base(), omt_path.end() );
         // it removes XY duplicates spanned across mupltiple Z levels
         while( !omt_path.empty() && veh_omt.xy() == omt_path.back().xy() ) {
             omt_path.pop_back();
         }
     }
-    if( omt_path.empty() ) {
+    if( !local_drive && omt_path.empty() ) {
         stop_autodriving( false );
         return autodrive_result::finished;
+    }
+    if( local_drive ) {
+        int distance = 10000;
+        for( const tripoint_abs_ms &occupied : get_points() ) {
+            distance = std::min( distance,
+                                 rl_dist( occupied.xy(), accessible_drive_destination.xy() ) );
+        }
+        if( distance <= 3 ) {
+            stop_autodriving();
+            stop( here );
+            return autodrive_result::finished;
+        }
     }
     if( !active_autodrive_controller ) {
         active_autodrive_controller = std::make_shared<autodrive_controller>( *this, driver );
@@ -1487,7 +1559,10 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
     if( !next_step ) {
         // message handles pathfinding failure either due to obstacles or inability to see
         driver.add_msg_if_player( m_warning, _( "Can't see a path forward." ) );
-        stop_autodriving( false );
+        stop_autodriving( !local_drive ? false : true );
+        if( local_drive ) {
+            stop( here );
+        }
         return autodrive_result::abort;
     }
     if( next_step->pos.xy() != veh_pos.xy() ) {
@@ -1510,7 +1585,10 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
             return autodrive_result::abort;
         case collision_check_result::close_obstacle:
             driver.add_msg_if_player( m_warning, _( "You're about to crash into something!" ) );
-            stop_autodriving( false );
+            stop_autodriving( !local_drive );
+            if( local_drive ) {
+                stop( here );
+            }
             return autodrive_result::abort;
         case collision_check_result::slow_down:
             active_autodrive_controller->reduce_speed();
@@ -1552,6 +1630,7 @@ void vehicle::stop_autodriving( bool apply_brakes )
     is_following = false;
     autopilot_on = false;
     autodrive_local_target = tripoint_abs_ms::zero;
+    accessible_drive_destination = tripoint_abs_ms::zero;
     collision_check_points.clear();
     active_autodrive_controller.reset();
 }
