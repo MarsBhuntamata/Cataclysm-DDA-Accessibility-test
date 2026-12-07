@@ -17,6 +17,9 @@
 #include "accessibility.h"
 #include "avatar.h"
 #include "avatar_action.h"
+#include "vpart_position.h"
+#include "vehicle.h"
+#include "activity_actor_definitions.h"
 #include "cata_utility.h"
 #include "catacharset.h"
 #include "character.h"
@@ -184,6 +187,7 @@ tab_data::tab_data( const std::string &title ) : title( title )
     ctxt.register_action( "RESET_FILTER" );
     ctxt.register_action( "SORT" );
     ctxt.register_action( "TRAVEL_TO" );
+    ctxt.register_action( "DRIVE_TO_SELECTED" );
 
     // arbitrary timeout to fix imgui input weirdness
     ctxt.set_timeout( 10 );
@@ -1355,6 +1359,62 @@ void surroundings_menu::execute()
                 you.set_destination( *try_route );
                 break;
             }
+        } else if( action == "DRIVE_TO_SELECTED" ) {
+            if( !path_end ) {
+                add_msg( m_info, _( "Select a nearby item or terrain tile first." ) );
+                continue;
+            }
+            if( !you.in_vehicle || !you.controlling_vehicle ) {
+                add_msg( m_info, _( "You must be driving a vehicle to use local auto-drive." ) );
+                continue;
+            }
+            const optional_vpart_position vp = get_map().veh_at( you.pos_bub() );
+            if( !vp ) {
+                add_msg( m_info, _( "Unable to find the vehicle you're driving." ) );
+                continue;
+            }
+            vehicle &veh = vp->vehicle();
+            const tripoint_abs_ms destination = get_map().get_abs( *path_end );
+            const tripoint_rel_omt omt_delta = project_to<coords::omt>( destination ) - veh.pos_abs_omt();
+            // The cautious planner covers the current OMT and one cardinal neighbor.
+            // Diagonal or distant targets require a larger route, not a blind shortcut.
+            if( destination.z() != veh.pos_abs().z() ||
+                std::abs( omt_delta.x() ) + std::abs( omt_delta.y() ) > 1 ) {
+                add_msg( m_info, _( "Local auto-drive supports this overmap tile or one adjacent cardinal overmap tile." ) );
+                continue;
+            }
+            if( veh.velocity != 0 || veh.skidding ) {
+                add_msg( m_warning, _( "Bring the vehicle to a complete stop before starting local auto-drive." ) );
+                continue;
+            }
+            if( !you.sees( get_map(), *path_end ) ) {
+                add_msg( m_warning, _( "Local auto-drive needs a visible destination." ) );
+                continue;
+            }
+            bool under_vehicle = false;
+            int closest = 10000;
+            for( const tripoint_abs_ms &occupied : veh.get_points() ) {
+                under_vehicle |= occupied == destination;
+                closest = std::min( closest, rl_dist( occupied.xy(), destination.xy() ) );
+            }
+            if( under_vehicle || closest <= 3 ) {
+                add_msg( m_info, _( "Destination is already beside or within the vehicle; local auto-drive will not move." ) );
+                continue;
+            }
+            const std::string question = string_format(
+                                             _( "Attempt cautious local auto-drive to the selected tile, %d tiles away? The vehicle will stop short and refuse narrow routes." ),
+                                             closest );
+            if( !query_yn( question ) ) {
+                continue;
+            }
+            veh.accessible_drive_destination = destination;
+            you.assign_activity( autodrive_activity_actor() );
+            get_narration_service().announce( {
+                narration_event::status_changed,
+                _( "Cautious local auto-drive started. Route must fit the entire vehicle; hazards will abort driving." ), true
+            } );
+            you.view_offset = stored_view_offset;
+            break;
         } else if( action == "EXAMINE" ) {
             draw_examine_info();
         } else if( action == "COMPARE" ) {
