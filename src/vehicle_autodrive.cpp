@@ -941,31 +941,31 @@ void vehicle::autodrive_controller::compute_goal_zone()
         const point target = driven_veh.accessible_drive_destination.xy().raw();
         const point target_nav = data.nav_to_map.inverse().transform( target );
         if( data.nav_bounds.contains( target_nav ) ) {
-        data.goal_points[0] = target_nav;
-        data.goal_points[1] = target_nav;
-        for( int x = 0; x < NAV_MAP_SIZE_X; ++x ) {
-            for( int y = 0; y < NAV_MAP_SIZE_Y; ++y ) {
-                const point pos( x, y );
-                const point abs_pos = data.nav_to_map.transform( pos );
-                for( orientation dir : all_orientations() ) {
-                    const node_address addr{ static_cast<int16_t>( x ), static_cast<int16_t>( y ), dir };
-                    if( !data.valid_position( addr ) ) {
-                        continue;
-                    }
-                    const vehicle_profile &profile = data.profile( data.nav_to_map.transform( dir ) );
-                    int distance = 10000;
-                    for( const point_rel_ms &part : profile.occupied_zone ) {
-                        distance = std::min( distance, rl_dist( abs_pos + part.raw(), target ) );
-                    }
-                    // Park with a buffer: don't drive the body across the item,
-                    // terrain or furniture tile we're trying to approach.
-                    if( distance >= 2 && distance <= 3 ) {
-                        data.goal_zone.insert( addr );
+            data.goal_points[0] = target_nav;
+            data.goal_points[1] = target_nav;
+            for( int x = 0; x < NAV_MAP_SIZE_X; ++x ) {
+                for( int y = 0; y < NAV_MAP_SIZE_Y; ++y ) {
+                    const point pos( x, y );
+                    const point abs_pos = data.nav_to_map.transform( pos );
+                    for( orientation dir : all_orientations() ) {
+                        const node_address addr{ static_cast<int16_t>( x ), static_cast<int16_t>( y ), dir };
+                        if( !data.valid_position( addr ) ) {
+                            continue;
+                        }
+                        const vehicle_profile &profile = data.profile( data.nav_to_map.transform( dir ) );
+                        int distance = 10000;
+                        for( const point_rel_ms &part : profile.occupied_zone ) {
+                            distance = std::min( distance, rl_dist( abs_pos + part.raw(), target ) );
+                        }
+                        // Park with a buffer: don't drive the body across the item,
+                        // terrain or furniture tile we're trying to approach.
+                        if( distance >= 2 && distance <= 3 ) {
+                            data.goal_zone.insert( addr );
+                        }
                     }
                 }
             }
-        }
-        return;
+            return;
         }
     }
     coord_transformation goal_transform;
