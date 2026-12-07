@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <functional>
 #include <imgui/imgui.h>
 #include <imgui/imgui_internal.h>
@@ -52,6 +53,7 @@
 #include "ui_extended_description.h"
 #include "ui_iteminfo.h"
 #include "ui_manager.h"
+#include "units.h"
 #include "vehicle.h"
 #include "vpart_position.h"
 
@@ -1265,6 +1267,84 @@ void surroundings_menu::execute()
                         report += ". " + std::string( _( "Can see to your current location." ) );
                     } else {
                         report += ". " + std::string( _( "Can't see to your current location." ) );
+                    }
+                    // Driving tactical readout belongs to the selected creature, not the
+                    // quick vehicle scanner.  This is a static footprint projection,
+                    // never a promise of impact or an automatic targeting action.
+                    if( observer.in_vehicle && observer.controlling_vehicle ) {
+                        const optional_vpart_position vp = get_map().veh_at( observer.pos_bub() );
+                        if( vp && critter->pos_bub().z() == observer.pos_bub().z() ) {
+                            const vehicle &veh = vp->vehicle();
+                            const double heading = units::to_radians( veh.face.dir() );
+                            const double fx = std::cos( heading );
+                            const double fy = std::sin( heading );
+                            const tripoint_abs_ms origin = veh.pos_abs();
+                            const tripoint_abs_ms target = get_map().get_abs( critter->pos_bub() );
+                            const double tx = target.x() - origin.x();
+                            const double ty = target.y() - origin.y();
+                            const double target_forward = tx * fx + ty * fy;
+                            const double target_side = -tx * fy + ty * fx;
+                            double front_edge = -100000.0;
+                            double left_edge = 100000.0;
+                            double right_edge = -100000.0;
+                            const std::vector<tripoint_abs_ms> occupied = veh.get_points();
+                            for( const tripoint_abs_ms &part : occupied ) {
+                                const double dx = part.x() - origin.x();
+                                const double dy = part.y() - origin.y();
+                                front_edge = std::max( front_edge, dx * fx + dy * fy );
+                            }
+                            for( const tripoint_abs_ms &part : occupied ) {
+                                const double dx = part.x() - origin.x();
+                                const double dy = part.y() - origin.y();
+                                if( dx * fx + dy * fy >= front_edge - 1.5 ) {
+                                    const double side = -dx * fy + dy * fx;
+                                    left_edge = std::min( left_edge, side );
+                                    right_edge = std::max( right_edge, side );
+                                }
+                            }
+                            if( !occupied.empty() ) {
+                                const double ahead = target_forward - front_edge;
+                                if( ahead < 0.5 ) {
+                                    report += ". " + std::string( _( "Vehicle: creature is beside or behind the front bumper." ) );
+                                } else if( target_side < left_edge - 0.75 ) {
+                                    report += ". " + string_format(
+                                                  _( "Vehicle: %.0f tiles ahead of bumper, left of current bumper path." ), ahead );
+                                } else if( target_side > right_edge + 0.75 ) {
+                                    report += ". " + string_format(
+                                                  _( "Vehicle: %.0f tiles ahead of bumper, right of current bumper path." ), ahead );
+                                } else {
+                                    report += ". " + string_format(
+                                                  _( "Vehicle: possible bumper path, %.0f tiles ahead. Movement may change this projection." ), ahead );
+                                    // Only examine visible, loaded terrain directly beyond the
+                                    // creature.  Unknown cells are never announced as clear.
+                                    int checked = 0;
+                                    bool unknown = false;
+                                    for( int step = 1; step <= 6; ++step ) {
+                                        const tripoint_bub_ms p = critter->pos_bub() + tripoint_rel_ms{
+                                            static_cast<int>( std::lround( fx * step ) ),
+                                            static_cast<int>( std::lround( fy * step ) ), 0
+                                        };
+                                        if( !get_map().inbounds( p ) || !observer.sees( get_map(), p ) ) {
+                                            unknown = true;
+                                            break;
+                                        }
+                                        if( !get_map().passable( p ) ) {
+                                            report += ". " + string_format(
+                                                          _( "Impassable terrain approximately %d tiles beyond the creature." ), step );
+                                            break;
+                                        }
+                                        checked = step;
+                                    }
+                                    if( checked == 6 ) {
+                                        report += ". " + std::string(
+                                                      _( "No visible impassable terrain in the next 6 tiles; other hazards may remain." ) );
+                                    } else if( unknown ) {
+                                        report += ". " + std::string(
+                                                      _( "Terrain beyond the creature is not fully visible." ) );
+                                    }
+                                }
+                            }
+                        }
                     }
                     if( get_player_character().has_trait( trait_INATTENTIVE ) ) {
                         report += ". " + std::string( _( "Attitude unknown" ) );
