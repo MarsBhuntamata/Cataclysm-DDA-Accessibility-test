@@ -1,6 +1,7 @@
 name: NVDA upstream balloon build
 # Canonical upstream accessibility build. Keep this branch as the only
 # upstream build target; the stable working branch has its own workflow.
+# Build validation for staged local auto-drive routing across multiple overmap tiles.
 
 on:
   push:
