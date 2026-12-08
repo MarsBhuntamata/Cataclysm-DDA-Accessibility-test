@@ -934,35 +934,39 @@ void vehicle::autodrive_controller::compute_goal_zone()
 {
     data.goal_zone.clear();
     if( driven_veh.accessible_drive_destination != tripoint_abs_ms::zero ) {
-        // Unlike overmap navigation, stop beside the selected tile.  Evaluate
-        // the complete rotated vehicle footprint at every candidate position.
+        // The destination may lie several OMTs away.  If it is outside this
+        // two-OMT navigation window, use the normal edge waypoint below and
+        // rebuild the local plan after the vehicle enters the next OMT.
+        // Never claim that an off-window destination has been reached.
         const point target = driven_veh.accessible_drive_destination.xy().raw();
         const point target_nav = data.nav_to_map.inverse().transform( target );
-        data.goal_points[0] = target_nav;
-        data.goal_points[1] = target_nav;
-        for( int x = 0; x < NAV_MAP_SIZE_X; ++x ) {
-            for( int y = 0; y < NAV_MAP_SIZE_Y; ++y ) {
-                const point pos( x, y );
-                const point abs_pos = data.nav_to_map.transform( pos );
-                for( orientation dir : all_orientations() ) {
-                    const node_address addr{ static_cast<int16_t>( x ), static_cast<int16_t>( y ), dir };
-                    if( !data.valid_position( addr ) ) {
-                        continue;
-                    }
-                    const vehicle_profile &profile = data.profile( data.nav_to_map.transform( dir ) );
-                    int distance = 10000;
-                    for( const point_rel_ms &part : profile.occupied_zone ) {
-                        distance = std::min( distance, rl_dist( abs_pos + part.raw(), target ) );
-                    }
-                    // Park with a buffer: don't drive the body across the item,
-                    // terrain or furniture tile we're trying to approach.
-                    if( distance >= 2 && distance <= 3 ) {
-                        data.goal_zone.insert( addr );
+        if( data.nav_bounds.contains( target_nav ) ) {
+            data.goal_points[0] = target_nav;
+            data.goal_points[1] = target_nav;
+            for( int x = 0; x < NAV_MAP_SIZE_X; ++x ) {
+                for( int y = 0; y < NAV_MAP_SIZE_Y; ++y ) {
+                    const point pos( x, y );
+                    const point abs_pos = data.nav_to_map.transform( pos );
+                    for( orientation dir : all_orientations() ) {
+                        const node_address addr{ static_cast<int16_t>( x ), static_cast<int16_t>( y ), dir };
+                        if( !data.valid_position( addr ) ) {
+                            continue;
+                        }
+                        const vehicle_profile &profile = data.profile( data.nav_to_map.transform( dir ) );
+                        int distance = 10000;
+                        for( const point_rel_ms &part : profile.occupied_zone ) {
+                            distance = std::min( distance, rl_dist( abs_pos + part.raw(), target ) );
+                        }
+                        // Park with a buffer: don't drive the body across the item,
+                        // terrain or furniture tile we're trying to approach.
+                        if( distance >= 2 && distance <= 3 ) {
+                            data.goal_zone.insert( addr );
+                        }
                     }
                 }
             }
+            return;
         }
-        return;
     }
     coord_transformation goal_transform;
     if( data.next_next_omt.xy() != data.next_omt.xy() ) {
@@ -1507,11 +1511,8 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
     const tripoint_abs_ms veh_pos = pos_abs();
     const tripoint_abs_omt veh_omt = project_to<coords::omt>( veh_pos );
     const bool local_drive = accessible_drive_destination != tripoint_abs_ms::zero;
-    const tripoint_abs_omt target_omt = project_to<coords::omt>( accessible_drive_destination );
-    const tripoint_rel_omt target_offset = target_omt - veh_omt;
-    if( local_drive && ( target_omt.z() != veh_omt.z() ||
-                         std::abs( target_offset.x() ) + std::abs( target_offset.y() ) > 1 ) ) {
-        driver.add_msg_if_player( m_warning, _( "Local auto-drive stopped: destination is outside the adjacent navigation area." ) );
+    if( local_drive && accessible_drive_destination.z() != veh_pos.z() ) {
+        driver.add_msg_if_player( m_warning, _( "Local auto-drive stopped: destination changed z-level." ) );
         stop_autodriving();
         stop( here );
         return autodrive_result::abort;
@@ -1571,6 +1572,13 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
         return autodrive_result::abort;
     }
     if( next_step->target_speed_tps == 0 && velocity == 0 ) {
+        // A local route can also have intermediate overmap waypoints.
+        // Stationary at an intermediate waypoint is not arrival.
+        if( local_drive ) {
+            driver.add_msg_if_player( m_warning, _( "Local auto-drive stopped: no further safe route toward the selected destination." ) );
+            stop_autodriving();
+            return autodrive_result::abort;
+        }
         stop_autodriving( false );
         return autodrive_result::finished;
     }
