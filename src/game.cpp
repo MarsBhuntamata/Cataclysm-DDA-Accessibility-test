@@ -8035,7 +8035,9 @@ std::vector<std::string> game::get_dangerous_tile( const tripoint_bub_ms &dest_l
         !here.has_flag( ter_furn_flag::TFLAG_ROUGH, u.pos_bub() ) &&
         !u.has_flag( json_flag_ALL_TERRAIN_NAVIGATION ) &&
         !veh_dest &&
-        ( u.get_armor_type( damage_bash, bodypart_id( "foot_l" ) ) < 5 ||
+        ( u.get_armor_type( damage_bash, bodypart_id( "leg_l" ) ) < 5 ||
+          u.get_armor_type( damage_bash, bodypart_id( "leg_r" ) ) < 5 ||
+          u.get_armor_type( damage_bash, bodypart_id( "foot_l" ) ) < 5 ||
           u.get_armor_type( damage_bash, bodypart_id( "foot_r" ) ) < 5 ) ) { // NOLINT(bugprone-branch-clone)
         harmful_stuff.emplace_back( here.name( dest_loc ) );
     } else if( here.has_flag( ter_furn_flag::TFLAG_SHARP, dest_loc ) &&
