@@ -365,6 +365,7 @@ std::string medical_ui::get_modified_limb_name( const Character &you,
     const bool bitten = you.has_effect( effect_bite, part.id() );
     const bool infected = you.has_effect( effect_infected, part.id() );
     const bool wounded = you.has_wounds( part.id() );
+    const bool has_tourniquet = you.worn_with_flag( flag_TOURNIQUET, part );
     const bool no_feeling = you.has_flag( json_flag_PAIN_IMMUNE );
     const int maximal_hp = you.get_part_hp_max( part );
     const int current_hp = you.get_part_hp_cur( part );
@@ -416,6 +417,9 @@ std::string medical_ui::get_modified_limb_name( const Character &you,
 
     if( wounded ) {
         detail += string_format( _( "[ %s ]" ), colorize( _( "WOUNDED" ), c_cyan ) );
+    }
+    if( has_tourniquet ) {
+        detail += string_format( _( "[ %s ]" ), colorize( _( "TOURNIQUET" ), c_yellow ) );
     }
 
     return string_format( "%s %s", header, detail );

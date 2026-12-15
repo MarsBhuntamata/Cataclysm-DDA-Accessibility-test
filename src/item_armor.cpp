@@ -431,14 +431,33 @@ void item::on_wear( Character &p )
                 set_side( side::RIGHT );
             }
         } else if( has_flag( flag_TOURNIQUET ) ) {
+            // The older sided tourniquet items remain compatible with existing saves.
+            // Prefer the eligible limb with the most severe active bleeding.
             set_side( side::LEFT );
-            if( ( covers( bodypart_id( "leg_l" ) ) &&
-                  p.has_effect( effect_bleed, body_part_leg_r ) &&
-                  !p.worn_with_flag( flag_TOURNIQUET, bodypart_id( "leg_r" ) ) ) ||
-                ( covers( bodypart_id( "arm_l" ) ) && p.has_effect( effect_bleed, body_part_arm_r ) &&
-                  !p.worn_with_flag( flag_TOURNIQUET, bodypart_id( "arm_r" ) ) ) ) {
-                set_side( side::RIGHT );
+            int left_bleeding = 0;
+            int right_bleeding = 0;
+            for( const bodypart_id &bp : p.get_all_body_parts() ) {
+                if( !covers( bp ) || p.worn_with_flag( flag_TOURNIQUET, bp ) ) {
+                    continue;
+                }
+                const effect bleed = p.get_effect( effect_bleed, bp );
+                if( bleed.is_null() || bleed.get_intensity() <= bleed.get_max_intensity() / 4 ) {
+                    continue;
+                }
+                left_bleeding = std::max( left_bleeding, bleed.get_intensity() );
             }
+            set_side( side::RIGHT );
+            for( const bodypart_id &bp : p.get_all_body_parts() ) {
+                if( !covers( bp ) || p.worn_with_flag( flag_TOURNIQUET, bp ) ) {
+                    continue;
+                }
+                const effect bleed = p.get_effect( effect_bleed, bp );
+                if( bleed.is_null() || bleed.get_intensity() <= bleed.get_max_intensity() / 4 ) {
+                    continue;
+                }
+                right_bleeding = std::max( right_bleeding, bleed.get_intensity() );
+            }
+            set_side( right_bleeding > left_bleeding ? side::RIGHT : side::LEFT );
         } else {
             // for sided items wear the item on the side which results in least encumbrance
             int lhs = 0;
