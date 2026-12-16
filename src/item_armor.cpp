@@ -37,6 +37,7 @@
 #include "type_id.h"
 #include "units.h"
 #include "value_ptr.h"
+#include "wound.h"
 
 static const std::string CLOTHING_MOD_VAR_PREFIX( "clothing_mod_" );
 static const std::string var_lateral( "lateral" );
@@ -46,8 +47,6 @@ static const damage_type_id damage_bash( "bash" );
 static const damage_type_id damage_bullet( "bullet" );
 static const damage_type_id damage_cut( "cut" );
 static const damage_type_id damage_heat( "heat" );
-
-static const efftype_id effect_bleed( "bleed" );
 
 static const sub_bodypart_str_id sub_body_part_torso_lower( "torso_lower" );
 static const sub_bodypart_str_id sub_body_part_torso_upper( "torso_upper" );
@@ -86,6 +85,14 @@ bool item::covers( const sub_bodypart_id &bp, bool check_ablative_armor ) const
 
 bool item::covers( const bodypart_id &bp, bool check_ablative_armor ) const
 {
+    if( has_flag( flag_TOURNIQUET ) ) {
+
+        const std::optional<bodypart_str_id> pseudo_cover = get_pseudo_cover_location();
+        if( pseudo_cover.has_value() && pseudo_cover->id() == bp ) {
+            return true;
+        }
+    }
+
     bool does_cover = false;
     bool subpart_cover = false;
     iterate_covered_body_parts_internal( get_side(), [&]( const bodypart_str_id & covered ) {
@@ -430,34 +437,6 @@ void item::on_wear( Character &p )
                   !p.worn_with_flag( flag_SPLINT, bodypart_id( "arm_r" ) ) ) ) {
                 set_side( side::RIGHT );
             }
-        } else if( has_flag( flag_TOURNIQUET ) ) {
-            // The older sided tourniquet items remain compatible with existing saves.
-            // Prefer the eligible limb with the most severe active bleeding.
-            set_side( side::LEFT );
-            int left_bleeding = 0;
-            int right_bleeding = 0;
-            for( const bodypart_id &bp : p.get_all_body_parts() ) {
-                if( !covers( bp ) || p.worn_with_flag( flag_TOURNIQUET, bp ) ) {
-                    continue;
-                }
-                const effect bleed = p.get_effect( effect_bleed, bp );
-                if( bleed.is_null() || bleed.get_intensity() <= bleed.get_max_intensity() / 4 ) {
-                    continue;
-                }
-                left_bleeding = std::max( left_bleeding, bleed.get_intensity() );
-            }
-            set_side( side::RIGHT );
-            for( const bodypart_id &bp : p.get_all_body_parts() ) {
-                if( !covers( bp ) || p.worn_with_flag( flag_TOURNIQUET, bp ) ) {
-                    continue;
-                }
-                const effect bleed = p.get_effect( effect_bleed, bp );
-                if( bleed.is_null() || bleed.get_intensity() <= bleed.get_max_intensity() / 4 ) {
-                    continue;
-                }
-                right_bleeding = std::max( right_bleeding, bleed.get_intensity() );
-            }
-            set_side( right_bleeding > left_bleeding ? side::RIGHT : side::LEFT );
         } else {
             // for sided items wear the item on the side which results in least encumbrance
             int lhs = 0;
@@ -473,6 +452,30 @@ void item::on_wear( Character &p )
             }
 
             set_side( lhs <= rhs ? side::LEFT : side::RIGHT );
+        }
+    }
+
+    if( has_flag( flag_TOURNIQUET ) ) {
+        std::multimap<std::optional<wound_severity>, bodypart_id> tourniquet_candidates;
+        for( const bodypart_id &bp : p.get_all_body_parts() ) {
+
+            if( !bp->support_using_tourniquet() ) {
+                continue;
+            }
+
+            if( p.has_tourniquet_applied( bp.id() ) ) {
+                continue;
+            }
+
+            const std::optional<wound_severity> severity = p.get_bleeding_wound_severity( bp.id() );
+            if( severity.has_value() && *severity >= wound_severity::MINOR ) {
+                tourniquet_candidates.emplace( *severity, bp );
+            }
+        }
+
+        if( !tourniquet_candidates.empty() ) {
+            const std::string str = tourniquet_candidates.rbegin()->second.id().str();
+            set_var( "location", str );
         }
     }
 
@@ -497,6 +500,9 @@ void item::on_takeoff( Character &p )
             pocket->set_no_rigid( {} );
         }
     }
+
+    // clean up TOURNIQUET stuff
+    set_var( "location", "" );
 }
 
 bool item::is_power_armor() const
@@ -638,6 +644,10 @@ int item::get_encumber( const Character &p, const bodypart_id &bodypart,
             mult *= fault->encumb_mod_mult();
         }
         encumber = std::max( 0.f, ( encumber + add ) * mult );
+    }
+
+    if( has_flag( flag_TOURNIQUET ) ) {
+        return encumber += 70;
     }
 
     return encumber;
@@ -991,6 +1001,16 @@ float item::get_thickness( const bodypart_id &bp ) const
 float item::get_thickness( const sub_bodypart_id &bp ) const
 {
     return get_thickness( bp->parent );
+}
+
+std::optional<bodypart_str_id> item::get_pseudo_cover_location() const
+{
+    const std::string location( get_var( "location" ) );
+    if( location != "" ) {
+        return bodypart_str_id( location );
+    }
+
+    return std::nullopt;
 }
 
 int item::get_warmth() const
