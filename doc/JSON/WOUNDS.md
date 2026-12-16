@@ -96,6 +96,13 @@ progress_timer uses next flags:
 | MAIN_TIMER | Used by the game to declare this specific timer as a main one, so the game knows how to scale the pain and HP penalty as healing goes. If wound has only one progress_timer, it will get MAIN_TIMER autoassigned |
 | NATURAL_HEALING | This wound is organic, and it's healing, if presented, is affected by character lifestyle and REGEN_WOUND enchantment |
 
+#### wound flags
+wounds use following flags:
+
+| flag | description |
+|---|---|
+| BONE_WOUND | Used to denote bone-related wounds |
+
 ### wound_fix
 
 Wound fix is a way for wounds to be treated. You should append _fix to the end of a wound fix.
