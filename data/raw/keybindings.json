@@ -5930,6 +5930,13 @@
   },
   {
     "type": "keybinding",
+    "id": "LIST_KNOWN_PLACES",
+    "name": "List the kinds of places you have seen",
+    "category": "OVERMAP",
+    "bindings": [ { "input_method": "keyboard_any", "key": "F9" } ]
+  },
+  {
+    "type": "keybinding",
     "id": "READ_ZONE_DETAILS",
     "name": "Review selected zone bounds and options",
     "category": "ZONES_MANAGER",

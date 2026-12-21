@@ -43,6 +43,12 @@ The settings are on the **Accessibility** page of the options menu (Escape, Opti
 
 The same page holds **Announce terrain changes underfoot**, the setting F11 toggles.
 
+## Finding places on the map
+
+- **F9** in the overmap (**m**): List the kinds of places you have seen on this level, nearest first, for example "house, 14 seen, nearest 3 northeast". Distances are in overmap tiles from your character. Use **/** in the list to filter it.
+- **Enter** on a row moves the map cursor to the nearest one, so you can travel there with the usual map keys, such as **Shift+W**. **Escape** leaves the cursor where it was.
+- Only places you have seen are listed, under the name the map shows. A building seen from far away can be listed as "city building" until you get closer.
+
 ## Putting items into cupboards and other furniture
 
 - **Shift+D** (capital D): Drop items onto a neighboring tile. Stand beside a cupboard, shelf, locker, or other suitable storage furniture; press Shift+D, choose the furniture's direction, then select the items to place there and confirm.

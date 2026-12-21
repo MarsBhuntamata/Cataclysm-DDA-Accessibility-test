@@ -48,6 +48,7 @@
 #include "input_context.h"
 #include "input_enums.h"
 #include "json.h"
+#include "known_places.h"
 #include "line.h"
 #include "localized_comparator.h"
 #include "map.h"
@@ -2182,6 +2183,7 @@ static tripoint_abs_omt display()
     ictxt.register_action( "HELP_KEYBINDINGS" );
     ictxt.register_action( "REPEAT_NARRATION" );
     ictxt.register_action( "READ_OVERMAP_DETAILS" );
+    ictxt.register_action( "LIST_KNOWN_PLACES" );
     ictxt.register_action( "MOUSE_MOVE" );
     ictxt.register_action( "SELECT" );
     ictxt.register_action( "CHOOSE_DESTINATION" );
@@ -2628,6 +2630,12 @@ static tripoint_abs_omt display()
             if( !search( *ui, curs, orig ) ) {
                 continue;
             }
+        } else if( action == "LIST_KNOWN_PLACES" ) {
+            // The same reach as the search, but measured from the player.
+            const tripoint_abs_omt from( orig.xy(), curs.z() );
+            curs = choose_known_place( from, OMAPX * 5 ).value_or( curs );
+            // Speak the cursor again, also when it did not move.
+            last_spoken_map_description.clear();
         } else if( action == "PLACE_TERRAIN" || action == "PLACE_SPECIAL" ) {
             place_ter_or_special( *ui, curs, action );
         } else if( action == "SET_SPECIAL_ARGS" ) {
