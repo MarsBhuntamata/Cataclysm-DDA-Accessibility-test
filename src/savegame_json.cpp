@@ -1653,6 +1653,14 @@ void avatar::store( JsonOut &json ) const
 
     json.member( "translocators", translocators );
 
+    // Preserve which overmap locations were revealed by reading maps and guides.
+    json.member( "map_revealed_omts" );
+    json.start_array();
+    for( const tripoint_abs_omt &pos : map_revealed_omts ) {
+        json.write( pos );
+    }
+    json.end_array();
+
     // mission stuff
     json.member( "active_mission", active_mission == nullptr ? -1 : active_mission->get_id() );
     json.member( "active_point_of_interest_pos", active_point_of_interest.pos );
@@ -1773,6 +1781,15 @@ void avatar::load( const JsonObject &data )
     data.read( "items_identified", items_identified );
 
     data.read( "translocators", translocators );
+
+    map_revealed_omts.clear();
+    if( data.has_member( "map_revealed_omts" ) ) {
+        for( const JsonValue entry : data.get_array( "map_revealed_omts" ) ) {
+            tripoint_abs_omt pos;
+            pos.deserialize( entry );
+            map_revealed_omts.insert( pos );
+        }
+    }
 
     std::vector<int> tmpmissions;
     if( data.read( "active_missions", tmpmissions ) ) {

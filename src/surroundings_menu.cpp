@@ -88,6 +88,8 @@ std::string io::enum_to_string<surroundings_menu_tab_enum>( surroundings_menu_ta
             return "monsters";
         case surroundings_menu_tab_enum::terfurn:
             return "terfurn";
+        case surroundings_menu_tab_enum::vehicles:
+            return "vehicles";
     }
     cata_fatal( "Invalid surroundings menu tab" );
 }
@@ -728,6 +730,60 @@ void terfurn_tab_data::set_filter_active( bool active ) const
     uistate.list_terfurn_filter_active = active;
 }
 
+vehicle_tab_data::vehicle_tab_data( const std::string &title ) : tab_data( title )
+{
+    hotkey_groups = { { "TRAVEL_TO" } };
+}
+
+void vehicle_tab_data::init( const Character &you, map &m )
+{
+    const tripoint_bub_ms origin = you.pos_bub();
+    for( const wrapped_vehicle &candidate : m.get_vehicles() ) {
+        if( candidate.v == nullptr || !you.sees( m, candidate.pos ) ||
+            rl_dist( origin, candidate.pos ) > radius ) {
+            continue;
+        }
+        entries.push_back( { candidate.v->name, candidate.pos - origin } );
+    }
+    std::sort( entries.begin(), entries.end(), []( const nearby_vehicle_entry &a,
+    const nearby_vehicle_entry &b ) {
+        return rl_dist( tripoint_rel_ms(), a.relative_pos ) <
+               rl_dist( tripoint_rel_ms(), b.relative_pos );
+    } );
+    apply_filter();
+    if( !filtered_list.empty() ) {
+        selected_entry = filtered_list.front();
+    }
+}
+
+void vehicle_tab_data::apply_filter()
+{
+    filtered_list.clear();
+    for( nearby_vehicle_entry &entry : entries ) {
+        filtered_list.push_back( &entry );
+    }
+}
+
+int vehicle_tab_data::get_max_entity_width()
+{
+    int result = 0;
+    for( const nearby_vehicle_entry &entry : entries ) {
+        result = std::max( result, utf8_width( entry.name ) );
+    }
+    return result;
+}
+
+std::optional<tripoint_rel_ms> vehicle_tab_data::get_selected_pos()
+{
+    return selected_entry ? std::optional<tripoint_rel_ms>( selected_entry->relative_pos ) :
+           std::nullopt;
+}
+
+void vehicle_tab_data::move_selection( int amount )
+{
+    ::move_selection( *this, amount );
+}
+
 surroundings_menu::surroundings_menu( avatar &you, map &m, std::optional<tripoint_bub_ms> &path_end,
                                       int min_width ) :
     cataimgui::window( "SURROUNDINGS", ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
@@ -740,6 +796,7 @@ surroundings_menu::surroundings_menu( avatar &you, map &m, std::optional<tripoin
     item_data.init( you, m );
     monster_data.init( you );
     terfurn_data.init( you, m );
+    vehicle_data.init( you, m );
 
     highlight_new = get_option<bool>( "HIGHLIGHT_UNREAD_ITEMS" );
     switch_tab = uistate.vmenu_tab;
@@ -753,7 +810,8 @@ cataimgui::bounds surroundings_menu::get_bounds()
     // todo: calculate correct creature text width
     int wanted_width = dist_width + std::max( { item_data.get_max_entity_width(),
                        monster_data.get_max_entity_width(),
-                       terfurn_data.get_max_entity_width() } );
+                       terfurn_data.get_max_entity_width(),
+                       vehicle_data.get_max_entity_width() } );
     width = clamp( wanted_width, min_width, TERMX / 3 );
     // hide info panel on small displays
     info_height = TERMY > 30 ? std::min( 25, TERMY / 2 ) : 0;
@@ -772,6 +830,7 @@ void surroundings_menu::draw_controls()
         draw_item_tab();
         draw_monster_tab();
         draw_terfurn_tab();
+        draw_vehicle_tab();
         ImGui::EndTabBar();
     }
 }
@@ -1173,6 +1232,60 @@ void surroundings_menu::draw_terfurn_tab()
     }
 }
 
+void surroundings_menu::draw_vehicle_tab()
+{
+    ImGuiTabItemFlags_ flags = ImGuiTabItemFlags_None;
+    if( switch_tab == surroundings_menu_tab_enum::vehicles ) {
+        flags = ImGuiTabItemFlags_SetSelected;
+        switch_tab = surroundings_menu_tab_enum::num_tabs;
+    }
+    const std::string title = string_format( "%s (%d)", vehicle_data.title,
+                              static_cast<int>( vehicle_data.filtered_list.size() ) );
+    if( ImGui::BeginTabItem( title.c_str(), nullptr, flags ) ) {
+        selected_tab = surroundings_menu_tab_enum::vehicles;
+        const float list_height = ImGui::GetContentRegionAvail().y -
+                                  str_height_to_pixels( info_height ) -
+                                  get_hotkey_buttons_height( &vehicle_data ) -
+                                  total_menu_padding( info_height > 0 );
+        if( ImGui::BeginTable( "vehicles", 2, ImGuiTableFlags_ScrollY,
+                              ImVec2( 0.0f, list_height ) ) ) {
+            ImGui::TableSetupColumn( "vehicle_name" );
+            ImGui::TableSetupColumn( "vehicle_distance",
+                                     ImGuiTableColumnFlags_WidthFixed, str_width_to_pixels( dist_width ) );
+            if( vehicle_data.filtered_list.empty() ) {
+                vehicle_data.selected_entry = nullptr;
+            } else if( !vehicle_data.selected_entry ) {
+                vehicle_data.selected_entry = vehicle_data.filtered_list.front();
+            }
+            int index = 0;
+            for( nearby_vehicle_entry *entry : vehicle_data.filtered_list ) {
+                bool selected = entry == vehicle_data.selected_entry;
+                ImGui::TableNextColumn();
+                ImGui::PushID( index++ );
+                ImGui::Selectable( "", &selected,
+                                   ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_SpanAllColumns );
+                if( selected ) {
+                    vehicle_data.selected_entry = entry;
+                    if( auto_scroll ) {
+                        ImGui::SetScrollHereY();
+                        auto_scroll = false;
+                    }
+                    center_selection( entry->relative_pos, width );
+                }
+                ImGui::SameLine( 0, 0 );
+                ImGui::PopID();
+                cataimgui::draw_colored_text( entry->name, c_white );
+                ImGui::TableNextColumn();
+                cataimgui::draw_colored_text( string_format( "%d", rl_dist(
+                                                 tripoint_rel_ms(), entry->relative_pos ) ), c_light_gray );
+            }
+            ImGui::EndTable();
+        }
+        draw_hotkey_buttons( &vehicle_data );
+        ImGui::EndTabItem();
+    }
+}
+
 void surroundings_menu::draw_examine_info()
 {
     switch( selected_tab ) {
@@ -1202,6 +1315,7 @@ void surroundings_menu::draw_examine_info()
         break;
         case surroundings_menu_tab_enum::monsters:
         case surroundings_menu_tab_enum::terfurn:
+        case surroundings_menu_tab_enum::vehicles:
             break;
         default:
             debugmsg( "invalid tab selected" );
@@ -1367,6 +1481,34 @@ void surroundings_menu::execute()
                               ". " + spoken_distance( remove_color_tags( terfurn_data.selected_entry->get_selected_distance_string() ) );
                 } else {
                     report += ". " + std::string( _( "No terrain or furniture found." ) );
+                }
+                break;
+            case surroundings_menu_tab_enum::vehicles:
+                if( tab_changed ) {
+                    report = _( "Vehicles" );
+                }
+                if( vehicle_data.selected_entry ) {
+                    const nearby_vehicle_entry &entry = *vehicle_data.selected_entry;
+                    report += ". " + entry.name + ". " +
+                              string_format( _( "%d tiles away." ), rl_dist(
+                                                 tripoint_rel_ms(), entry.relative_pos ) );
+                    if( entry.relative_pos.y() < 0 ) {
+                        report += " " + std::string( _( "North." ) );
+                    } else if( entry.relative_pos.y() > 0 ) {
+                        report += " " + std::string( _( "South." ) );
+                    }
+                    if( entry.relative_pos.x() < 0 ) {
+                        report += " " + std::string( _( "West." ) );
+                    } else if( entry.relative_pos.x() > 0 ) {
+                        report += " " + std::string( _( "East." ) );
+                    }
+                    if( entry.relative_pos.z() != 0 ) {
+                        report += " " + string_format( _( "%d levels %s." ),
+                                  std::abs( entry.relative_pos.z() ),
+                                  entry.relative_pos.z() > 0 ? _( "above" ) : _( "below" ) );
+                    }
+                } else {
+                    report += ". " + std::string( _( "No nearby visible vehicles." ) );
                 }
                 break;
             case surroundings_menu_tab_enum::num_tabs:
@@ -1629,6 +1771,8 @@ tab_data *surroundings_menu::get_tab_data( surroundings_menu_tab_enum tab )
             return &monster_data;
         case surroundings_menu_tab_enum::terfurn:
             return &terfurn_data;
+        case surroundings_menu_tab_enum::vehicles:
+            return &vehicle_data;
         default:
             debugmsg( "invalid tab selected, defaulting to items" );
             return &item_data;

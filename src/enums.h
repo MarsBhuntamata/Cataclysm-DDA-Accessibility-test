@@ -559,6 +559,7 @@ enum class surroundings_menu_tab_enum : int {
     items = 0,
     monsters,
     terfurn,
+    vehicles,
     num_tabs
 };
 

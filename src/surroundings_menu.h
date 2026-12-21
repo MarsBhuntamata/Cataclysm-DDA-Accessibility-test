@@ -168,6 +168,32 @@ class terfurn_tab_data : public tab_data
         void find_nearby_terfurn( const Character &you, map &m );
 };
 
+// Nearby loaded vehicles, one entry per vehicle rather than per part.
+struct nearby_vehicle_entry {
+    std::string name;
+    tripoint_rel_ms relative_pos;
+};
+
+class vehicle_tab_data : public tab_data
+{
+    public:
+        explicit vehicle_tab_data( const std::string &title = _( "Vehicles" ) );
+        void init( const Character &you, map &m );
+        std::vector<nearby_vehicle_entry> entries;
+        std::vector<nearby_vehicle_entry *> filtered_list;
+        nearby_vehicle_entry *selected_entry = nullptr;
+
+        size_t get_filtered_list_size() override { return filtered_list.size(); }
+        void reset_filter() override {}
+        void apply_filter() override;
+        int get_max_entity_width() override;
+        std::optional<tripoint_rel_ms> get_selected_pos() override;
+        void select_prev_internal() override {}
+        void select_next_internal() override {}
+        void move_selection( int amount ) override;
+        void set_filter_active( bool ) const override {}
+};
+
 class surroundings_menu : public cataimgui::window
 {
     public:
@@ -182,6 +208,7 @@ class surroundings_menu : public cataimgui::window
         void draw_item_tab();
         void draw_monster_tab();
         void draw_terfurn_tab();
+        void draw_vehicle_tab();
         void draw_examine_info();
         void draw_category_separator( const std::string &category, std::string &last_category,
                                       int target_col );
@@ -234,6 +261,7 @@ class surroundings_menu : public cataimgui::window
         item_tab_data item_data;
         monster_tab_data monster_data;
         terfurn_tab_data terfurn_data;
+        vehicle_tab_data vehicle_data;
 
         const int dist_width = 8; // width of the distance column, to display e.g. "15 DN_SE"
         const int page_scroll = 10;
