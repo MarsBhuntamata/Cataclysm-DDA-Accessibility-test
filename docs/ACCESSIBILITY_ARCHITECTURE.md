@@ -104,17 +104,68 @@ This supports an architecture in which narration is driven by semantic UI events
 The first prototype now contains:
 - A backend-neutral `narration_service` with semantic event identifiers, last-announcement storage, repeat, cancellation, and optional braille forwarding.
 - A Windows NVDA Controller Client backend loaded dynamically from the executable's own directory. It checks whether NVDA is running before sending speech or braille, and supports the legacy architecture-suffixed DLL names as well as the current unsuffixed name.
+- A macOS Prism backend that loads Prism dynamically from the application bundle. It prefers VoiceOver and falls back to AVSpeechSynthesizer when VoiceOver is unavailable; narration is disabled only when Prism cannot initialize either backend.
 - A plain-text item-information adapter that reads the existing `iteminfo` entries rather than scraping rendered UI text.
 - An integration point in the inventory selector's `EXAMINE` action, which submits an `item_description_opened` event.
 - Unit tests for service behavior and item-information text conversion.
 
 The NVDA backend uses the documented Controller Client functions for testing whether NVDA is running, speaking text, cancelling speech, and displaying a braille message. See the [NVDA Controller Client API documentation](https://github.com/nvaccess/nvda/blob/master/extras/controllerClient/readme.md).
 
+## macOS and VoiceOver
+
+The macOS build uses [Prism](https://github.com/ethindp/prism), the
+platform-agnostic screen-reader interface, for VoiceOver and fallback speech
+output.  Prism is
+loaded dynamically so a missing or incompatible installation never prevents the
+game from starting; the rest of the game keeps running without narration.
+
+The loader accepts, in order:
+
+1. The path in the `CATA_PRISM_LIBRARY` environment variable.
+2. `libprism.dylib` beside the executable.  The Makefile app bundle keeps the
+game in `Contents/Resources`, so this is the normal bundle location.
+3. `libprism.dylib` in `Contents/Frameworks` or another `Contents/Resources`
+   beside the executable.
+4. Homebrew's `/opt/homebrew/lib` and `/usr/local/lib` directories.
+5. The normal dyld search path.
+
+The backend asks Prism for VoiceOver first.  If VoiceOver is not running or the
+process has no window, it falls back to Prism's AVSpeechSynthesizer backend so
+players still get speech without a screen reader.  On macOS 14 and later, the
+first AVSpeech initialization can wait for Personal Voice authorization; the
+prompt is controlled by the system and only appears when VoiceOver is
+unavailable.  The game logs which backend was selected and continues without
+speech if Prism cannot initialize either one.
+
+VoiceOver requires an `NSWindow` and an active AppKit run loop.  The SDL tiles
+build creates both before `initialize_accessibility()` runs.  A text-only
+ncurses build has neither, so Prism cannot initialize there.  On macOS, SDL's
+Alt modifier is the Option key; keybinding descriptions use `OPTION-` (and the
+`⌥` symbol in compact descriptions) so the labels match Apple keyboards.
+
+The Makefile app target downloads the pinned Prism release automatically and
+places `libprism.dylib`, `PRISM-NOTICE.txt`, and `PRISM-LICENSE.txt` inside
+`Cataclysm.app/Contents/Resources`.  The download is cached in `obj/prism`, so
+subsequent builds do not fetch it again.  To use a local build instead, pass
+its path explicitly:
+
+```sh
+make NATIVE=osx TILES=1 SOUND=1 PRISM_LIB=/path/to/libprism.dylib app
+```
+
+The supported Prism release is v0.18.4 (macOS 11 or later, universal binary).
+The dynamic ABI subset is pinned in `src/accessibility_prism_api.h`; update it
+together with the tested Prism release.
+
+The app bundle's `Info.plist` declares `NSAppleEventsUsageDescription`, which
+Prism's legacy VoiceOver automation path needs.  The standard accessibility
+announcement path does not require that permission.
+
 ## Prototype limitations
 
 This is an early vertical slice, not a complete accessible game yet:
-- The NVDA DLL must be present beside the executable. The prototype does not download or install it.
-- NVDA is the only implemented output backend so far. System Access and SAPI fallback are not implemented yet.
+- The NVDA controller DLL must be supplied manually on Windows.  The macOS Makefile app target downloads and bundles Prism automatically; a CMake build can load a system Prism or use `CATA_PRISM_LIBRARY`.
+- NVDA on Windows and VoiceOver with AVSpeechSynthesizer fallback on macOS are the implemented speech backends. System Access and SAPI are not implemented.
 - Braille forwarding is available through the service but has not yet been connected to automatic UI events.
 - The inventory description is currently announced when opened. Scroll-position announcements and focus restoration still need implementation. A repeat command is available in the inventory and item-information window on F7; F6 describes the current terrain underfoot during gameplay. Ctrl+R is already assigned to a debug-dialogue action in the upstream default keybindings.
 - The tests have been added to the project's Catch-based test suite, but a Windows build and live NVDA test have not yet been run from this environment.

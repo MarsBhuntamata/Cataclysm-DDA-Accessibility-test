@@ -22,6 +22,10 @@
 	<string>1</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Cataclysm uses accessibility announcements to speak game information through VoiceOver.</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
 	<key>LSArchitecturePriority</key>
 	<array>
 		<string>arm64</string>
