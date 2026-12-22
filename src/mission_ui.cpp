@@ -24,6 +24,7 @@
 #include "overmapbuffer.h"
 #include "point.h"
 #include "string_formatter.h"
+#include "string_input_popup.h"
 #include "talker.h"
 #include "timed_event.h"
 #include "translation.h"
@@ -131,6 +132,8 @@ void mission_ui::draw_mission_ui()
     ctxt.register_action( "NEXT_TAB" );
     ctxt.register_action( "PREV_TAB" );
     ctxt.register_action( "SELECT" );
+    ctxt.register_action( "EDIT_DISCOVERY_NOTE",
+                          to_translation( "Create or edit the selected map discovery label" ) );
     ctxt.register_action( "MOUSE_MOVE" );
     ctxt.register_action( "CONFIRM",
                           to_translation( "Set selected mission/point of interest as current objective" ) );
@@ -241,10 +244,15 @@ void mission_ui_impl::draw_controls()
                 discovered_locations.reserve( get_avatar().map_revealed_omts.size() );
                 for( const tripoint_abs_omt &pos : get_avatar().map_revealed_omts ) {
                 const om_vision_level vision = overmap_buffer.seen( pos );
-                const std::string name = vision == om_vision_level::unseen ?
-                                         _( "Map-revealed location" ) :
-                                         overmap_buffer.ter( pos )->get_name( vision );
-                    discovered_locations.push_back( { pos, name } );
+                const std::string terrain_name = vision == om_vision_level::unseen ?
+                                                 _( "Map-revealed location" ) :
+                                                 overmap_buffer.ter( pos )->get_name( vision );
+                // Existing overmap notes are our persistent, player-editable labels.
+                // Never inspect hidden terrain to construct a label.
+                const std::string note = overmap_buffer.note( pos );
+                const std::string name = note.empty() ? terrain_name :
+                                         string_format( _( "%s (map: %s)" ), note, terrain_name );
+                discovered_locations.push_back( { pos, name } );
                 }
                 std::sort( discovered_locations.begin(), discovered_locations.end(),
             [&player_pos]( const point_of_interest & lhs, const point_of_interest & rhs ) {
@@ -323,6 +331,49 @@ void mission_ui_impl::draw_controls()
         selected_mission = 0;
     }
     adjust_selected |= selected_mission != previous_selected_mission;
+
+    // Editing a discovery changes only its existing overmap note, never terrain
+    // or visibility.  Only the selected discovered tile is accessed.
+    if( last_action == "EDIT_DISCOVERY_NOTE" &&
+        selected_tab == mission_ui_tab_enum::MAP_DISCOVERIES && !visible_points.empty() ) {
+        const tripoint_abs_omt pos = visible_points[selected_mission].pos;
+        const std::string old_note = overmap_buffer.note( pos );
+        get_narration_service().announce( {
+            narration_event::ui_opened,
+            old_note.empty() ?
+            _( "Label this map discovery. Type a name and press Enter, or Escape to cancel." ) :
+            string_format( _( "Edit discovery label. Current note: %s. Enter saves, Escape cancels." ),
+                           old_note ), true
+        } );
+        string_input_popup input;
+        input.title( _( "Discovery label / overmap note:" ) )
+        .width( 120 )
+        .text( old_note )
+        .identifier( "discovery_map_note" );
+        const std::string new_note = input.query_string();
+        if( !input.canceled() && input.confirmed() && new_note != old_note ) {
+            if( new_note.empty() ) {
+                if( !query_yn( _( "Delete the existing map note?" ) ) ) {
+                    // Keep the previous note when deletion is declined.
+                } else {
+                    overmap_buffer.delete_note( pos );
+                    discoveries_loaded = false;
+                    last_spoken_mission.clear();
+                    get_narration_service().announce( {
+                        narration_event::status_changed, _( "Discovery label removed." ), true
+                    } );
+                }
+            } else {
+                overmap_buffer.add_note( pos, new_note );
+                discoveries_loaded = false;
+                last_spoken_mission.clear();
+                get_narration_service().announce( {
+                    narration_event::status_changed,
+                    string_format( _( "Discovery label saved: %s" ), new_note ), true
+                } );
+            }
+        }
+    }
 
     // This action needs to be after umissions is populated
     if( last_action == "CONFIRM" ) {
