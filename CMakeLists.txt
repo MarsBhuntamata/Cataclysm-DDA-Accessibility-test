@@ -112,7 +112,9 @@ endif()
 #SET(CMAKE_SHARED_LIBRARY_C_FLAGS "${CMAKE_SHARED_LIBRARY_C_FLAGS} -m32")
 #SET(CMAKE_SHARED_LIBRARY_CXX_FLAGS "${CMAKE_SHARED_LIBRARY_CXX_FLAGS} -m32")
 
-if (NOT MSVC)
+# -mcx16 is an x86 compiler flag and breaks ARM/aarch64 builds.  The
+# Makefile already limits it to x86 targets; keep the CMake build aligned.
+if (NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64|i[3-6]86")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -mcx16")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mcx16")
 endif()

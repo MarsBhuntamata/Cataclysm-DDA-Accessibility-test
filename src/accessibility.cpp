@@ -7,6 +7,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(__APPLE__)
+#include "accessibility_prism.h"
+#endif
+
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -345,6 +349,8 @@ bool initialize_accessibility()
     get_narration_service().set_backend( backend.get() );
     log_accessibility_diagnostic( "PASS: NVDA backend initialized and attached to narration service." );
     return true;
+#elif defined(__APPLE__)
+    return initialize_prism_accessibility();
 #else
     get_narration_service().set_backend( nullptr );
     return false;
@@ -443,5 +449,7 @@ void shutdown_accessibility()
     // The controller DLL intentionally remains loaded until process termination.
     get_nvda_backend().reset();
     log_accessibility_diagnostic( "Accessibility backend detached; controller DLL remains loaded." );
+#elif defined(__APPLE__)
+    shutdown_prism_accessibility();
 #endif
 }
