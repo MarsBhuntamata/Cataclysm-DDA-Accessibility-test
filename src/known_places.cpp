@@ -16,7 +16,10 @@
 std::vector<known_place> find_known_places( const tripoint_abs_omt &from, const int radius )
 {
     std::unordered_map<std::string, known_place> by_name;
-    // Limit each query to the immediately surrounding overmap neighborhood.\n    // Large radius searches load many saved overmaps and can exhaust RAM.\n    const int safe_radius = std::min( radius, 48 );\n    for( const tripoint_abs_omt &p : points_in_radius( from, safe_radius ) ) {
+    // Limit each query to the immediately surrounding overmap neighborhood.
+    // Large radius searches load many saved overmaps and can exhaust RAM.
+    const int safe_radius = std::min( radius, 48 );
+    for( const tripoint_abs_omt &p : points_in_radius( from, safe_radius ) ) {
         const overmap_with_local_coords om_loc = overmap_buffer.get_existing_om_global( p );
         if( !om_loc ) {
             continue;
