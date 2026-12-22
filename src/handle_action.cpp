@@ -105,6 +105,7 @@
 #include "uilist.h"
 #include "uistate.h"
 #include "units.h"
+#include "units_utility.h"
 #include "value_ptr.h"
 #include "veh_type.h"
 #include "vehicle.h"
@@ -561,6 +562,19 @@ static std::string accessible_vehicle_heading( const vehicle &veh )
     return string_format( _( "Vehicle facing %s. Steering toward %s." ), facing, steering );
 }
 
+// Vehicle speed is stored in hundredths of mph. Use the same conversion
+// and player-selected units as the ordinary vehicle speedometer.
+static std::string accessible_vehicle_speed( const vehicle &veh )
+{
+    const std::string units = get_option<std::string>( "USE_METRIC_SPEEDS" );
+    const double actual = convert_velocity( veh.velocity, VU_VEHICLE );
+    const double target = convert_velocity( veh.cruise_velocity, VU_VEHICLE );
+    const std::string motion = veh.velocity < 0 ? _( "reversing" ) :
+                               veh.velocity > 0 ? _( "forward" ) : _( "stopped" );
+    return string_format( _( "Actual speed %.1f %s, %s. Target speed %.1f %s." ),
+                          std::abs( actual ), units, motion, target, units );
+}
+
 // Read-ahead for manual driving. Compare the current heading with one
 // steering increment in either direction, using the existing vehicle-width
 // corridor. This is a projection, not a collision simulation: it does not
@@ -750,9 +764,10 @@ static void pldrive( const tripoint_rel_ms &p )
         }
     }
     veh->pldrive( here, get_avatar(), p.x(), p.y(), p.z() );
-    if( p.x() != 0 ) {
+    if( p.x() != 0 || p.y() != 0 ) {
         get_narration_service().announce( {
-            narration_event::status_changed, accessible_vehicle_heading( *veh ), true
+            narration_event::status_changed,
+            accessible_vehicle_speed( *veh ) + " " + accessible_vehicle_heading( *veh ), true
         } );
     }
 }
@@ -3551,6 +3566,7 @@ bool game::handle_action()
                 }
             }
             if( veh ) {
+                report += " " + accessible_vehicle_speed( *veh );
                 report += " " + accessible_vehicle_heading( *veh );
                 report += " " + accessible_vehicle_forward_scan( *veh, get_map(), player_character );
             }
@@ -3574,6 +3590,7 @@ bool game::handle_action()
         } else {
             get_narration_service().announce( {
                 narration_event::contextual_help,
+                accessible_vehicle_speed( *veh ) + " " +
                 accessible_vehicle_heading( *veh ) + " " +
                 accessible_vehicle_forward_scan( *veh, get_map(), player_character ), true
             } );
