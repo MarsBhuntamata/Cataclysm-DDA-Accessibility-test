@@ -760,10 +760,6 @@ void wound::deserialize( const JsonObject &jsin )
         return wt.find_progress_timer( wpt.id ) == nullptr;
     } ),
     progress_timer.end() );
-
-    jsin.read( "progress_timer", progress_timer );
-    jsin.read( "hp_damage", hp_damage );
-    jsin.read( "pain", pain );
 }
 
 float wound::healing_percentage() const
